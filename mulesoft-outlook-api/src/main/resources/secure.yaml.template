@@ -1,0 +1,29 @@
+# Secure Properties Template
+# Copy this file to secure.yaml and update with your actual values
+# encrypt values using: java -cp mule-secure-configuration-property-module-*.jar com.mulesoft.modules.cryptography.api.jce.config.JceConfigurationPropertiesSecureWrapper
+
+# OAuth Configuration
+oauth:
+  client:
+    id: "![ENCRYPTED_CLIENT_ID]"
+    secret: "![ENCRYPTED_CLIENT_SECRET]"
+  tenant:
+    id: "![ENCRYPTED_TENANT_ID]"
+
+# API Security
+api:
+  key: "![ENCRYPTED_API_KEY]"
+
+# Encryption Key for this file (set as environment variable)
+encryption:
+  key: "${ENCRYPTION_KEY}"
+
+# Example unencrypted values for development (DO NOT USE IN PRODUCTION):
+# oauth:
+#   client:
+#     id: "your-azure-app-client-id"
+#     secret: "your-azure-app-client-secret"
+#   tenant:
+#     id: "your-azure-tenant-id-or-common"
+# api:
+#   key: "your-mulesoft-api-key"

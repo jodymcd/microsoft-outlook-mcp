@@ -1,0 +1,418 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+      http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+      http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+
+    <!-- Import Global Configuration -->
+    <import file="global-config.xml"/>
+
+    <!-- Health Check Endpoint -->
+    <flow name="health-check-flow" doc:name="Health Check Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/health" allowedMethods="GET" doc:name="Health Check Listener"/>
+        <ee:transform doc:name="Health Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  service: "MuleSoft Outlook API",
+  status: "healthy",
+  version: "1.0.0",
+  timestamp: now()
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <set-variable value="200" variableName="httpStatus" doc:name="Set Success Status"/>
+    </flow>
+
+    <!-- OAuth Callback Handler -->
+    <flow name="oauth-callback-flow" doc:name="OAuth Callback Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/oauth/callback" allowedMethods="GET" doc:name="OAuth Callback Listener"/>
+        <logger level="INFO" doc:name="Log OAuth Callback" message="OAuth callback received with code: #[attributes.queryParams.code]"/>
+        <ee:transform doc:name="OAuth Success Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "OAuth authorization successful",
+  timestamp: now()
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <set-variable value="200" variableName="httpStatus" doc:name="Set Success Status"/>
+    </flow>
+
+    <!-- API Key Validation Flow -->
+    <sub-flow name="validate-api-key-subflow" doc:name="Validate API Key Sub Flow">
+        <validation:is-not-null value="#[attributes.headers.'x-api-key']" message="API Key is required" doc:name="Check API Key Exists"/>
+        <validation:matches value="#[attributes.headers.'x-api-key']" regex="${security.api.key}" message="Invalid API Key" doc:name="Validate API Key"/>
+        <logger level="DEBUG" doc:name="Log API Key Validation" message="API Key validation successful"/>
+    </sub-flow>
+
+    <!-- Send Email Block Flow (Security Enforcement) -->
+    <flow name="block-send-email-flow" doc:name="Block Send Email Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/send*" allowedMethods="POST,PUT" doc:name="Block Send Endpoints"/>
+        <flow-ref name="validate-api-key-subflow" doc:name="Validate API Key"/>
+        <logger level="WARN" doc:name="Log Send Attempt" message="Blocked email send attempt from: #[attributes.headers.'user-agent' default 'unknown']"/>
+        <ee:transform doc:name="Send Blocked Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "operation_forbidden",
+  message: "Email sending is not allowed. This API only supports draft operations.",
+  timestamp: now()
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <set-variable value="403" variableName="httpStatus" doc:name="Set Forbidden Status"/>
+    </flow>
+
+    <!-- Create Email Draft Flow -->
+    <flow name="create-draft-flow" doc:name="Create Draft Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/drafts" allowedMethods="POST" doc:name="Create Draft Listener"/>
+        <flow-ref name="validate-api-key-subflow" doc:name="Validate API Key"/>
+        
+        <logger level="INFO" doc:name="Log Create Request" message="Creating email draft"/>
+        
+        <!-- Validate and transform input -->
+        <ee:transform doc:name="Transform Create Request">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var input = payload
+---
+{
+  subject: input.subject default "",
+  body: {
+    contentType: "HTML",
+    content: input.body default ""
+  },
+  toRecipients: (input.toRecipients default []) map {
+    emailAddress: {
+      address: $.email,
+      name: $.name default ""
+    }
+  },
+  ccRecipients: (input.ccRecipients default []) map {
+    emailAddress: {
+      address: $.email,
+      name: $.name default ""
+    }
+  },
+  bccRecipients: (input.bccRecipients default []) map {
+    emailAddress: {
+      address: $.email,
+      name: $.name default ""
+    }
+  },
+  importance: input.importance default "normal",
+  isDraft: true
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <!-- Call Microsoft Graph API -->
+        <http:request method="POST" doc:name="Create Draft in Graph API" config-ref="Microsoft_Graph_Config" path="/v1.0/me/messages">
+            <http:headers><![CDATA[#[output application/java
+---
+{
+	"Content-Type" : "application/json"
+}]]]></http:headers>
+        </http:request>
+        
+        <logger level="INFO" doc:name="Log Create Success" message="Draft created successfully with ID: #[payload.id]"/>
+        
+        <!-- Transform response -->
+        <ee:transform doc:name="Transform Create Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  id: payload.id,
+  subject: payload.subject,
+  body: payload.body.content,
+  bodyPreview: payload.bodyPreview,
+  toRecipients: payload.toRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  ccRecipients: payload.ccRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  bccRecipients: payload.bccRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  importance: payload.importance,
+  isDraft: payload.isDraft,
+  createdDateTime: payload.createdDateTime,
+  lastModifiedDateTime: payload.lastModifiedDateTime
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <set-variable value="201" variableName="httpStatus" doc:name="Set Created Status"/>
+    </flow>
+
+    <!-- List Email Drafts Flow -->
+    <flow name="list-drafts-flow" doc:name="List Drafts Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/drafts" allowedMethods="GET" doc:name="List Drafts Listener"/>
+        <flow-ref name="validate-api-key-subflow" doc:name="Validate API Key"/>
+        
+        <logger level="INFO" doc:name="Log List Request" message="Listing email drafts"/>
+        
+        <!-- Get query parameters for filtering -->
+        <set-variable value="#[attributes.queryParams.'$top' default '25']" variableName="topCount" doc:name="Set Top Count"/>
+        <set-variable value="#[attributes.queryParams.'$skip' default '0']" variableName="skipCount" doc:name="Set Skip Count"/>
+        
+        <!-- Call Microsoft Graph API to get drafts -->
+        <http:request method="GET" doc:name="Get Drafts from Graph API" config-ref="Microsoft_Graph_Config" 
+                      path="/v1.0/me/mailFolders/drafts/messages">
+            <http:query-params><![CDATA[#[output application/java
+---
+{
+	"$top" : vars.topCount,
+	"$skip" : vars.skipCount,
+	"$select" : "id,subject,bodyPreview,toRecipients,ccRecipients,bccRecipients,importance,isDraft,createdDateTime,lastModifiedDateTime"
+}]]]></http:query-params>
+        </http:request>
+        
+        <logger level="INFO" doc:name="Log List Success" message="Retrieved #[sizeOf(payload.value)] drafts"/>
+        
+        <!-- Transform response -->
+        <ee:transform doc:name="Transform List Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  drafts: payload.value map {
+    id: $.id,
+    subject: $.subject,
+    bodyPreview: $.bodyPreview,
+    toRecipients: $.toRecipients map {
+      email: $.emailAddress.address,
+      name: $.emailAddress.name
+    },
+    ccRecipients: $.ccRecipients map {
+      email: $.emailAddress.address,
+      name: $.emailAddress.name
+    },
+    bccRecipients: $.bccRecipients map {
+      email: $.emailAddress.address,
+      name: $.emailAddress.name
+    },
+    importance: $.importance,
+    isDraft: $.isDraft,
+    createdDateTime: $.createdDateTime,
+    lastModifiedDateTime: $.lastModifiedDateTime
+  },
+  count: sizeOf(payload.value),
+  hasMore: payload."@odata.nextLink" != null
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <set-variable value="200" variableName="httpStatus" doc:name="Set Success Status"/>
+    </flow>
+
+    <!-- Get Single Email Draft Flow -->
+    <flow name="get-draft-flow" doc:name="Get Draft Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/drafts/{draftId}" allowedMethods="GET" doc:name="Get Draft Listener"/>
+        <flow-ref name="validate-api-key-subflow" doc:name="Validate API Key"/>
+        
+        <set-variable value="#[attributes.uriParams.draftId]" variableName="draftId" doc:name="Set Draft ID"/>
+        <logger level="INFO" doc:name="Log Get Request" message="Getting draft with ID: #[vars.draftId]"/>
+        
+        <!-- Call Microsoft Graph API -->
+        <http:request method="GET" doc:name="Get Draft from Graph API" config-ref="Microsoft_Graph_Config" 
+                      path="/v1.0/me/messages/{draftId}">
+            <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"draftId" : vars.draftId
+}]]]></http:uri-params>
+            <http:query-params><![CDATA[#[output application/java
+---
+{
+	"$select" : "id,subject,body,bodyPreview,toRecipients,ccRecipients,bccRecipients,importance,isDraft,createdDateTime,lastModifiedDateTime"
+}]]]></http:query-params>
+        </http:request>
+        
+        <logger level="INFO" doc:name="Log Get Success" message="Retrieved draft: #[payload.subject]"/>
+        
+        <!-- Transform response -->
+        <ee:transform doc:name="Transform Get Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  id: payload.id,
+  subject: payload.subject,
+  body: payload.body.content,
+  bodyPreview: payload.bodyPreview,
+  toRecipients: payload.toRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  ccRecipients: payload.ccRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  bccRecipients: payload.bccRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  importance: payload.importance,
+  isDraft: payload.isDraft,
+  createdDateTime: payload.createdDateTime,
+  lastModifiedDateTime: payload.lastModifiedDateTime
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <set-variable value="200" variableName="httpStatus" doc:name="Set Success Status"/>
+    </flow>
+
+    <!-- Update Email Draft Flow -->
+    <flow name="update-draft-flow" doc:name="Update Draft Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/drafts/{draftId}" allowedMethods="PUT" doc:name="Update Draft Listener"/>
+        <flow-ref name="validate-api-key-subflow" doc:name="Validate API Key"/>
+        
+        <set-variable value="#[attributes.uriParams.draftId]" variableName="draftId" doc:name="Set Draft ID"/>
+        <logger level="INFO" doc:name="Log Update Request" message="Updating draft with ID: #[vars.draftId]"/>
+        
+        <!-- Validate and transform input -->
+        <ee:transform doc:name="Transform Update Request">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var input = payload
+---
+{
+  subject: input.subject,
+  body: {
+    contentType: "HTML",
+    content: input.body
+  } when input.body != null,
+  toRecipients: (input.toRecipients default []) map {
+    emailAddress: {
+      address: $.email,
+      name: $.name default ""
+    }
+  } when input.toRecipients != null,
+  ccRecipients: (input.ccRecipients default []) map {
+    emailAddress: {
+      address: $.email,
+      name: $.name default ""
+    }
+  } when input.ccRecipients != null,
+  bccRecipients: (input.bccRecipients default []) map {
+    emailAddress: {
+      address: $.email,
+      name: $.name default ""
+    }
+  } when input.bccRecipients != null,
+  importance: input.importance when input.importance != null
+} filterObject ($ != null)]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <!-- Call Microsoft Graph API -->
+        <http:request method="PATCH" doc:name="Update Draft in Graph API" config-ref="Microsoft_Graph_Config" 
+                      path="/v1.0/me/messages/{draftId}">
+            <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"draftId" : vars.draftId
+}]]]></http:uri-params>
+        </http:request>
+        
+        <logger level="INFO" doc:name="Log Update Success" message="Draft updated successfully"/>
+        
+        <!-- Transform response -->
+        <ee:transform doc:name="Transform Update Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  id: payload.id,
+  subject: payload.subject,
+  body: payload.body.content,
+  bodyPreview: payload.bodyPreview,
+  toRecipients: payload.toRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  ccRecipients: payload.ccRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  bccRecipients: payload.bccRecipients map {
+    email: $.emailAddress.address,
+    name: $.emailAddress.name
+  },
+  importance: payload.importance,
+  isDraft: payload.isDraft,
+  createdDateTime: payload.createdDateTime,
+  lastModifiedDateTime: payload.lastModifiedDateTime
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <set-variable value="200" variableName="httpStatus" doc:name="Set Success Status"/>
+    </flow>
+
+    <!-- Delete Email Draft Flow -->
+    <flow name="delete-draft-flow" doc:name="Delete Draft Flow">
+        <http:listener config-ref="HTTP_Listener_Config" path="/drafts/{draftId}" allowedMethods="DELETE" doc:name="Delete Draft Listener"/>
+        <flow-ref name="validate-api-key-subflow" doc:name="Validate API Key"/>
+        
+        <set-variable value="#[attributes.uriParams.draftId]" variableName="draftId" doc:name="Set Draft ID"/>
+        <logger level="INFO" doc:name="Log Delete Request" message="Deleting draft with ID: #[vars.draftId]"/>
+        
+        <!-- Call Microsoft Graph API -->
+        <http:request method="DELETE" doc:name="Delete Draft from Graph API" config-ref="Microsoft_Graph_Config" 
+                      path="/v1.0/me/messages/{draftId}">
+            <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"draftId" : vars.draftId
+}]]]></http:uri-params>
+        </http:request>
+        
+        <logger level="INFO" doc:name="Log Delete Success" message="Draft deleted successfully"/>
+        
+        <!-- Return success response -->
+        <ee:transform doc:name="Transform Delete Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Draft deleted successfully",
+  id: vars.draftId,
+  timestamp: now()
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <set-variable value="200" variableName="httpStatus" doc:name="Set Success Status"/>
+    </flow>
+
+</mule>
