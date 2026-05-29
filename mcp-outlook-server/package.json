@@ -24,10 +24,10 @@
   "author": "ACB Solutions",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.3",
-    "zod": "^3.23.8",
+    "@modelcontextprotocol/sdk": "1.0.3",
     "axios": "^1.7.4",
-    "dotenv": "^16.4.5"
+    "dotenv": "^16.4.5",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/node": "^20.14.12",
