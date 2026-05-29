@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- Validation Error Handler -->
+    <error-handler name="Validation_Error_Handler" doc:name="Validation Error Handler">
+        <on-error-propagate type="VALIDATION:INVALID_BOOLEAN,VALIDATION:INVALID_EMAIL,VALIDATION:INVALID_NUMBER,VALIDATION:INVALID_SIZE,VALIDATION:INVALID_TIME,VALIDATION:INVALID_URL,VALIDATION:NOT_EMPTY_COLLECTION,VALIDATION:NOT_NULL" 
+                           enableNotifications="true" logException="true" doc:name="Validation Errors">
+            <set-variable value="400" variableName="httpStatus" doc:name="Set Bad Request Status"/>
+            <ee:transform doc:name="Transform Validation Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "validation_error",
+  message: error.description default "Invalid input data",
+  details: error.detailedDescription default null,
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="VALIDATION:MISMATCH" enableNotifications="true" logException="true" doc:name="API Key Validation Error">
+            <set-variable value="401" variableName="httpStatus" doc:name="Set Unauthorized Status"/>
+            <ee:transform doc:name="Transform API Key Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "authentication_error",
+  message: "Invalid API key",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+    </error-handler>
+
+    <!-- OAuth Error Handler -->
+    <error-handler name="OAuth_Error_Handler" doc:name="OAuth Error Handler">
+        <on-error-propagate type="OAUTH:TOKEN_URL_FAIL" enableNotifications="true" logException="true" doc:name="Token URL Failure">
+            <set-variable value="401" variableName="httpStatus" doc:name="Set Unauthorized Status"/>
+            <ee:transform doc:name="Transform Token Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "oauth_token_error",
+  message: "Failed to obtain access token",
+  details: "Please check your OAuth configuration and try again",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="OAUTH:TOKEN_REFRESH_FAIL" enableNotifications="true" logException="true" doc:name="Token Refresh Failure">
+            <set-variable value="401" variableName="httpStatus" doc:name="Set Unauthorized Status"/>
+            <ee:transform doc:name="Transform Refresh Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "oauth_refresh_error",
+  message: "Failed to refresh access token",
+  details: "Please re-authenticate to continue",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="OAUTH:AUTHORIZATION_CODE_NOT_PROVIDED" enableNotifications="true" logException="true" doc:name="Authorization Code Missing">
+            <set-variable value="400" variableName="httpStatus" doc:name="Set Bad Request Status"/>
+            <ee:transform doc:name="Transform Authorization Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "oauth_authorization_error",
+  message: "Authorization code not provided",
+  details: "Please complete the OAuth authorization flow",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+    </error-handler>
+
+    <!-- HTTP Error Handler -->
+    <error-handler name="HTTP_Error_Handler" doc:name="HTTP Error Handler">
+        <on-error-propagate type="HTTP:BAD_REQUEST" enableNotifications="true" logException="true" doc:name="Bad Request">
+            <set-variable value="400" variableName="httpStatus" doc:name="Set Bad Request Status"/>
+            <ee:transform doc:name="Transform Bad Request">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "bad_request",
+  message: "Invalid request format or parameters",
+  details: error.description default null,
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:UNAUTHORIZED" enableNotifications="true" logException="true" doc:name="Unauthorized">
+            <set-variable value="401" variableName="httpStatus" doc:name="Set Unauthorized Status"/>
+            <ee:transform doc:name="Transform Unauthorized">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "unauthorized",
+  message: "Authentication required or invalid credentials",
+  details: "Please check your authentication and try again",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:FORBIDDEN" enableNotifications="true" logException="true" doc:name="Forbidden">
+            <set-variable value="403" variableName="httpStatus" doc:name="Set Forbidden Status"/>
+            <ee:transform doc:name="Transform Forbidden">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "forbidden",
+  message: "Access denied to the requested resource",
+  details: "You do not have permission to perform this operation",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:NOT_FOUND" enableNotifications="true" logException="true" doc:name="Not Found">
+            <set-variable value="404" variableName="httpStatus" doc:name="Set Not Found Status"/>
+            <ee:transform doc:name="Transform Not Found">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "not_found",
+  message: "The requested resource was not found",
+  details: "Please check the URL and resource ID",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:METHOD_NOT_ALLOWED" enableNotifications="true" logException="true" doc:name="Method Not Allowed">
+            <set-variable value="405" variableName="httpStatus" doc:name="Set Method Not Allowed Status"/>
+            <ee:transform doc:name="Transform Method Not Allowed">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "method_not_allowed",
+  message: "HTTP method not allowed for this endpoint",
+  details: "Please check the API documentation for allowed methods",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:TOO_MANY_REQUESTS" enableNotifications="true" logException="true" doc:name="Rate Limited">
+            <set-variable value="429" variableName="httpStatus" doc:name="Set Rate Limited Status"/>
+            <ee:transform doc:name="Transform Rate Limited">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "rate_limited",
+  message: "Too many requests - rate limit exceeded",
+  details: "Please wait before making additional requests",
+  retryAfter: "60",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:TIMEOUT" enableNotifications="true" logException="true" doc:name="Timeout">
+            <set-variable value="504" variableName="httpStatus" doc:name="Set Timeout Status"/>
+            <ee:transform doc:name="Transform Timeout">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "timeout",
+  message: "Request timeout while communicating with Microsoft Graph API",
+  details: "Please try again later",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:CONNECTIVITY" enableNotifications="true" logException="true" doc:name="Connectivity Error">
+            <set-variable value="503" variableName="httpStatus" doc:name="Set Service Unavailable Status"/>
+            <ee:transform doc:name="Transform Connectivity Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "service_unavailable",
+  message: "Unable to connect to Microsoft Graph API",
+  details: "Please check network connectivity and try again",
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+    </error-handler>
+
+    <!-- Generic Error Handler -->
+    <error-handler name="Generic_Error_Handler" doc:name="Generic Error Handler">
+        <on-error-propagate type="ANY" enableNotifications="true" logException="true" doc:name="Generic Error">
+            <set-variable value="500" variableName="httpStatus" doc:name="Set Internal Server Error Status"/>
+            <ee:transform doc:name="Transform Generic Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  error: "internal_server_error",
+  message: "An unexpected error occurred",
+  details: error.description default "Please contact support if this issue persists",
+  errorType: error.errorType.namespace ++ ":" ++ error.errorType.identifier,
+  timestamp: now()
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+    </error-handler>
+
+</mule>

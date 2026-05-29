@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+      http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- Security Validation Sub-flows -->
+
+    <!-- Block Send Operations Sub-flow -->
+    <sub-flow name="block-send-operations-subflow" doc:name="Block Send Operations Sub Flow">
+        <!-- Check URL path for send-related endpoints -->
+        <validation:matches value="#[attributes.requestPath]" 
+                           regex="^(?!.*(send|mail|transmit|deliver|dispatch|post|submit)).*$" 
+                           message="Send operations are not allowed. This API only supports draft operations." 
+                           doc:name="Block Send URLs"/>
+        
+        <!-- Check HTTP method restrictions -->
+        <choice doc:name="Method Security Check">
+            <when expression="#[attributes.method == 'POST' and (attributes.requestPath contains '/send' or attributes.requestPath contains '/mail')]">
+                <validation:is-false expression="true" message="Send operations via POST are blocked" doc:name="Block Send POST"/>
+            </when>
+            <when expression="#[attributes.method == 'PUT' and (attributes.requestPath contains '/send' or attributes.requestPath contains '/mail')]">
+                <validation:is-false expression="true" message="Send operations via PUT are blocked" doc:name="Block Send PUT"/>
+            </when>
+        </choice>
+        
+        <logger level="DEBUG" doc:name="Log Security Check Pass" message="Security validation passed for: #[attributes.method] #[attributes.requestPath]"/>
+    </sub-flow>
+
+    <!-- Validate Request Body Sub-flow -->
+    <sub-flow name="validate-request-body-subflow" doc:name="Validate Request Body Sub Flow">
+        <!-- Check for send-related properties in payload -->
+        <choice doc:name="Body Validation Choice">
+            <when expression="#[payload != null]">
+                <ee:transform doc:name="Extract Send-Related Fields">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var payloadStr = write(payload, "application/json")
+var sendFields = ["send", "sendmail", "sendemail", "issent", "sentdatetime", "deliveryreceipt", "readreceipt", "sendimmediately"]
+---
+{
+  hasSendFields: sendFields some (field) -> (payloadStr contains field),
+  foundFields: sendFields filter (field) -> (payloadStr contains field),
+  originalPayload: payload
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+                
+                <validation:is-false value="#[payload.hasSendFields]" 
+                                   message="#['Send-related fields detected: ' ++ (payload.foundFields joinBy ', ')]" 
+                                   doc:name="Validate No Send Fields"/>
+                
+                <!-- Restore original payload -->
+                <set-payload value="#[payload.originalPayload]" doc:name="Restore Payload"/>
+            </when>
+        </choice>
+        
+        <logger level="DEBUG" doc:name="Log Body Validation Pass" message="Request body validation passed"/>
+    </sub-flow>
+
+    <!-- Rate Limiting Sub-flow -->
+    <sub-flow name="rate-limiting-subflow" doc:name="Rate Limiting Sub Flow">
+        <choice doc:name="Rate Limiting Check">
+            <when expression="#[${rate.limiting.enabled} == true]">
+                <!-- Simple rate limiting based on client IP -->
+                <set-variable value="#[attributes.headers.'x-forwarded-for' default attributes.remoteAddress]" variableName="clientIP" doc:name="Set Client IP"/>
+                
+                <!-- Log rate limiting (in production, implement proper rate limiting with Redis/cache) -->
+                <logger level="INFO" doc:name="Log Rate Limit Check" message="Rate limit check for client: #[vars.clientIP]"/>
+                
+                <!-- For now, just log - in production you would check against rate limit store -->
+                <choice doc:name="Rate Limit Enforcement">
+                    <when expression="#[vars.clientIP == 'blocked-ip']">
+                        <validation:is-false expression="true" message="Rate limit exceeded for client" doc:name="Block Rate Limited Client"/>
+                    </when>
+                </choice>
+            </when>
+        </choice>
+    </sub-flow>
+
+    <!-- Security Headers Sub-flow -->
+    <sub-flow name="set-security-headers-subflow" doc:name="Set Security Headers Sub Flow">
+        <ee:transform doc:name="Set Security Headers">
+            <ee:message>
+                <ee:set-attributes><![CDATA[%dw 2.0
+output application/java
+---
+{
+  headers: {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "X-XSS-Protection": "1; mode=block",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-API-Security": "draft-only-operations",
+    "X-Send-Blocked": "true"
+  } ++ attributes.headers
+}]]></ee:set-attributes>
+            </ee:message>
+        </ee:transform>
+        
+        <logger level="DEBUG" doc:name="Log Security Headers Set" message="Security headers applied"/>
+    </sub-flow>
+
+    <!-- Comprehensive Security Validation Flow -->
+    <sub-flow name="comprehensive-security-validation-subflow" doc:name="Comprehensive Security Validation Sub Flow">
+        <logger level="INFO" doc:name="Log Security Start" message="Starting comprehensive security validation"/>
+        
+        <!-- Block send operations -->
+        <flow-ref name="block-send-operations-subflow" doc:name="Block Send Operations"/>
+        
+        <!-- Validate request body -->
+        <flow-ref name="validate-request-body-subflow" doc:name="Validate Request Body"/>
+        
+        <!-- Rate limiting -->
+        <flow-ref name="rate-limiting-subflow" doc:name="Rate Limiting"/>
+        
+        <!-- Set security headers -->
+        <flow-ref name="set-security-headers-subflow" doc:name="Set Security Headers"/>
+        
+        <logger level="INFO" doc:name="Log Security Complete" message="Security validation completed successfully"/>
+    </sub-flow>
+
+    <!-- Security Audit Logging Sub-flow -->
+    <sub-flow name="security-audit-log-subflow" doc:name="Security Audit Log Sub Flow">
+        <ee:transform doc:name="Create Audit Log Entry">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  timestamp: now(),
+  clientIP: attributes.headers.'x-forwarded-for' default attributes.remoteAddress,
+  userAgent: attributes.headers.'user-agent',
+  method: attributes.method,
+  path: attributes.requestPath,
+  queryParams: attributes.queryParams,
+  apiKey: attributes.headers.'x-api-key'[0 to 10] ++ "...",
+  operation: "draft-operation",
+  securityStatus: "validated",
+  headers: attributes.headers mapObject (value, key) -> {
+    (key): if (key contains "auth" or key contains "key") value[0 to 5] ++ "..." else value
+  }
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        
+        <logger level="INFO" doc:name="Log Security Audit" message="SECURITY_AUDIT: #[write(payload, 'application/json')]" category="SECURITY"/>
+    </sub-flow>
+
+</mule>
