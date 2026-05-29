@@ -1,0 +1,51 @@
+{
+  "name": "mcp-outlook-server",
+  "version": "1.0.0",
+  "description": "MCP server for Microsoft Outlook email draft management",
+  "type": "module",
+  "main": "build/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch & node --enable-source-maps build/index.js",
+    "start": "node --enable-source-maps build/index.js",
+    "test": "jest",
+    "lint": "eslint src/**/*.ts",
+    "lint:fix": "eslint src/**/*.ts --fix",
+    "clean": "rm -rf build"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "outlook",
+    "email",
+    "draft",
+    "microsoft-graph"
+  ],
+  "author": "ACB Solutions",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.0.3",
+    "axios": "^1.7.4",
+    "dotenv": "^16.4.5",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.12",
+    "@typescript-eslint/eslint-plugin": "^7.16.1",
+    "@typescript-eslint/parser": "^7.16.1",
+    "eslint": "^8.57.0",
+    "jest": "^29.7.0",
+    "typescript": "^5.5.4"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/acb-solutions/mcp-outlook-server.git"
+  },
+  "bugs": {
+    "url": "https://github.com/acb-solutions/mcp-outlook-server/issues"
+  },
+  "homepage": "https://github.com/acb-solutions/mcp-outlook-server#readme"
+}

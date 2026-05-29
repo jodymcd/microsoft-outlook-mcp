@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Configuration>
+
+    <Properties>
+        <Property name="LOG_PATTERN">[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%level] [%thread] [%logger] - %msg%n</Property>
+        <Property name="FILE_PATTERN">[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%level] [%thread] [%logger{36}] - %msg%n</Property>
+    </Properties>
+
+    <Appenders>
+        <!-- Console Appender -->
+        <Console name="Console" target="SYSTEM_OUT">
+            <PatternLayout pattern="${LOG_PATTERN}"/>
+        </Console>
+
+        <!-- File Appender -->
+        <RollingFile name="FileAppender" 
+                     fileName="logs/mulesoft-outlook-api.log"
+                     filePattern="logs/mulesoft-outlook-api-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${FILE_PATTERN}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="100MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="30"/>
+        </RollingFile>
+
+        <!-- Error File Appender -->
+        <RollingFile name="ErrorAppender"
+                     fileName="logs/mulesoft-outlook-api-error.log"
+                     filePattern="logs/mulesoft-outlook-api-error-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${FILE_PATTERN}"/>
+            <ThresholdFilter level="WARN" onMatch="ACCEPT" onMismatch="DENY"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="50MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="10"/>
+        </RollingFile>
+
+        <!-- OAuth Specific Appender -->
+        <RollingFile name="OAuthAppender"
+                     fileName="logs/oauth.log"
+                     filePattern="logs/oauth-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${FILE_PATTERN}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="20MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="5"/>
+        </RollingFile>
+    </Appenders>
+
+    <Loggers>
+        <!-- OAuth Specific Logger -->
+        <Logger name="org.mule.extension.oauth2" level="DEBUG" additivity="false">
+            <AppenderRef ref="OAuthAppender"/>
+            <AppenderRef ref="Console"/>
+        </Logger>
+
+        <!-- Microsoft Graph API Logger -->
+        <Logger name="com.acb.outlook" level="DEBUG" additivity="false">
+            <AppenderRef ref="FileAppender"/>
+            <AppenderRef ref="Console"/>
+        </Logger>
+
+        <!-- HTTP Request/Response Logger -->
+        <Logger name="org.mule.extension.http" level="INFO" additivity="false">
+            <AppenderRef ref="FileAppender"/>
+            <AppenderRef ref="Console"/>
+        </Logger>
+
+        <!-- Security Logger -->
+        <Logger name="org.mule.extension.secure.properties" level="WARN" additivity="false">
+            <AppenderRef ref="ErrorAppender"/>
+            <AppenderRef ref="Console"/>
+        </Logger>
+
+        <!-- Mule Runtime Loggers -->
+        <Logger name="org.mule.runtime.core" level="WARN"/>
+        <Logger name="org.mule.service" level="WARN"/>
+        <Logger name="org.mule.extension" level="WARN"/>
+        
+        <!-- Third Party Loggers -->
+        <Logger name="org.springframework" level="WARN"/>
+        <Logger name="org.apache" level="WARN"/>
+        <Logger name="org.eclipse" level="WARN"/>
+
+        <!-- Root Logger -->
+        <Root level="INFO">
+            <AppenderRef ref="Console"/>
+            <AppenderRef ref="FileAppender"/>
+            <AppenderRef ref="ErrorAppender"/>
+        </Root>
+    </Loggers>
+
+</Configuration>

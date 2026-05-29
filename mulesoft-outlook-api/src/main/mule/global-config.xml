@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"
+      xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+      http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+      http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd">
+
+    <!-- Configuration Properties -->
+    <configuration-properties file="application.yaml" doc:name="Configuration Properties"/>
+    
+    <!-- Secure Properties Configuration -->
+    <secure-properties:config name="Secure_Properties_Config" 
+                              file="secure.yaml" 
+                              key="${encryption.key}" 
+                              doc:name="Secure Properties Config"/>
+
+    <!-- HTTP Listener Configuration -->
+    <http:listener-config name="HTTP_Listener_Config" doc:name="HTTP Listener config">
+        <http:listener-connection host="${http.listener.host}" port="${http.listener.port}"/>
+    </http:listener-config>
+
+    <!-- HTTP Request Configuration for Microsoft Graph API -->
+    <http:request-config name="Microsoft_Graph_Config" doc:name="Microsoft Graph Config">
+        <http:request-connection host="graph.microsoft.com" port="443" protocol="HTTPS">
+            <http:authentication>
+                <oauth:authorization-code-grant-type 
+                    clientId="${oauth.microsoft.client-id}"
+                    clientSecret="${oauth.microsoft.client-secret}"
+                    authorizationUrl="${oauth.microsoft.authorization-url}"
+                    accessTokenUrl="${oauth.microsoft.access-token-url}"
+                    scopes="${oauth.microsoft.scopes}"
+                    redirectionUrl="${oauth.microsoft.redirect-uri}"
+                    refreshTokenWhen="#[attributes.statusCode == 401]"
+                    doc:name="OAuth Authorization Code">
+                    <oauth:custom-parameter-extractors>
+                        <oauth:custom-parameter-extractor parameterName="tenant" value="${oauth.microsoft.tenant-id}"/>
+                    </oauth:custom-parameter-extractors>
+                </oauth:authorization-code-grant-type>
+            </http:authentication>
+        </http:request-connection>
+        <http:default-headers>
+            <http:default-header key="Accept" value="application/json"/>
+            <http:default-header key="Content-Type" value="application/json"/>
+            <http:default-header key="User-Agent" value="MuleSoft-Outlook-API/1.0.0"/>
+        </http:default-headers>
+    </http:request-config>
+
+    <!-- CORS Configuration -->
+    <configuration>
+        <http:cors-configuration doc:name="CORS Configuration" enabled="${security.cors.enabled}">
+            <http:origin url="${security.cors.allowed-origins}"/>
+            <http:methods>
+                <http:method method="GET"/>
+                <http:method method="POST"/>
+                <http:method method="PUT"/>
+                <http:method method="DELETE"/>
+                <http:method method="OPTIONS"/>
+            </http:methods>
+            <http:headers>
+                <http:header name="Content-Type"/>
+                <http:header name="Authorization"/>
+                <http:header name="X-API-Key"/>
+            </http:headers>
+        </http:cors-configuration>
+    </configuration>
+
+    <!-- Global Exception Strategy -->
+    <error-handler name="Global_Error_Handler" doc:name="Global Error Handler">
+        <on-error-propagate type="OAUTH:TOKEN_URL_FAIL" enableNotifications="true" logException="true" doc:name="OAuth Token Failure">
+            <set-variable value="401" variableName="httpStatus" doc:name="Set HTTP Status"/>
+            <set-payload value='#[{"error": "oauth_token_failure", "message": "Failed to obtain OAuth token", "timestamp": now()}]' 
+                         doc:name="Set OAuth Error Response"/>
+            <transform doc:name="Transform to JSON">
+                <dw:set-property propertyName="Content-Type">application/json</dw:set-property>
+            </transform>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:UNAUTHORIZED" enableNotifications="true" logException="true" doc:name="Unauthorized">
+            <set-variable value="401" variableName="httpStatus" doc:name="Set HTTP Status"/>
+            <set-payload value='#[{"error": "unauthorized", "message": "Authentication required", "timestamp": now()}]' 
+                         doc:name="Set Unauthorized Response"/>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:FORBIDDEN" enableNotifications="true" logException="true" doc:name="Forbidden">
+            <set-variable value="403" variableName="httpStatus" doc:name="Set HTTP Status"/>
+            <set-payload value='#[{"error": "forbidden", "message": "Access denied", "timestamp": now()}]' 
+                         doc:name="Set Forbidden Response"/>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:NOT_FOUND" enableNotifications="true" logException="true" doc:name="Not Found">
+            <set-variable value="404" variableName="httpStatus" doc:name="Set HTTP Status"/>
+            <set-payload value='#[{"error": "not_found", "message": "Resource not found", "timestamp": now()}]' 
+                         doc:name="Set Not Found Response"/>
+        </on-error-propagate>
+        
+        <on-error-propagate type="HTTP:TOO_MANY_REQUESTS" enableNotifications="true" logException="true" doc:name="Rate Limited">
+            <set-variable value="429" variableName="httpStatus" doc:name="Set HTTP Status"/>
+            <set-payload value='#[{"error": "rate_limited", "message": "Too many requests", "timestamp": now()}]' 
+                         doc:name="Set Rate Limit Response"/>
+        </on-error-propagate>
+        
+        <on-error-propagate type="ANY" enableNotifications="true" logException="true" doc:name="Generic Error">
+            <set-variable value="500" variableName="httpStatus" doc:name="Set HTTP Status"/>
+            <set-payload value='#[{"error": "internal_error", "message": "An unexpected error occurred", "timestamp": now()}]' 
+                         doc:name="Set Generic Error Response"/>
+        </on-error-propagate>
+    </error-handler>
+
+</mule>

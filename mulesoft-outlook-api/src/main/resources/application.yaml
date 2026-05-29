@@ -1,0 +1,96 @@
+# MuleSoft Outlook API Configuration
+app:
+  name: "mulesoft-outlook-api"
+  version: "1.0.0"
+
+# HTTP Listener Configuration
+http:
+  listener:
+    host: "0.0.0.0"
+    port: "${http.port:8081}"
+    path: "/api/*"
+
+# Microsoft Graph OAuth Configuration
+oauth:
+  microsoft:
+    authorization-url: "https://login.microsoftonline.com/${oauth.tenant-id:common}/oauth2/v2.0/authorize"
+    access-token-url: "https://login.microsoftonline.com/${oauth.tenant-id:common}/oauth2/v2.0/token"
+    client-id: "${secure::oauth.client.id}"
+    client-secret: "${secure::oauth.client.secret}"
+    tenant-id: "${secure::oauth.tenant.id}"
+    scopes: "https://graph.microsoft.com/Mail.ReadWrite offline_access"
+    redirect-uri: "${oauth.redirect.uri:http://localhost:8081/api/oauth/callback}"
+
+# Microsoft Graph API Configuration
+graph:
+  api:
+    base-url: "https://graph.microsoft.com/v1.0"
+    timeout: "${graph.timeout:30000}"
+    retry-attempts: "${graph.retry:3}"
+
+# Security Configuration
+security:
+  api:
+    key: "${secure::api.key}"
+  cors:
+    enabled: true
+    allowed-origins: "*"
+    allowed-methods: "GET,POST,PUT,DELETE,OPTIONS"
+    allowed-headers: "Content-Type,Authorization,X-API-Key"
+
+# Logging Configuration
+logging:
+  level:
+    root: "INFO"
+    com.acb.outlook: "DEBUG"
+  pattern: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# Rate Limiting Configuration
+rate:
+  limiting:
+    enabled: true
+    requests-per-minute: 60
+    burst-size: 10
+
+# Environment-specific configurations
+spring:
+  profiles:
+    active: "${env:dev}"
+
+---
+# Development Environment
+spring:
+  profiles: dev
+  
+oauth:
+  tenant-id: "common"
+  redirect-uri: "http://localhost:8081/api/oauth/callback"
+
+graph:
+  timeout: 30000
+  retry: 3
+
+logging:
+  level:
+    root: "DEBUG"
+
+---
+# Production Environment
+spring:
+  profiles: prod
+
+oauth:
+  redirect-uri: "${OAUTH_REDIRECT_URI}"
+
+graph:
+  timeout: 15000
+  retry: 5
+
+logging:
+  level:
+    root: "INFO"
+    com.acb.outlook: "INFO"
+
+security:
+  cors:
+    allowed-origins: "${ALLOWED_ORIGINS}"
